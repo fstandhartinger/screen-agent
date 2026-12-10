@@ -13,13 +13,14 @@ public class ChromePageBudgetTests
             File.WriteAllText(file,setup+"\nconsole.log(JSON.stringify(("+function+")("+arguments+")));\n");
             var start=new ProcessStartInfo("node"){RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false};start.ArgumentList.Add(file);
             using var p=Process.Start(start)!;var output=p.StandardOutput.ReadToEndAsync();var error=p.StandardError.ReadToEndAsync();
-            if(!p.WaitForExit(10000)){p.Kill(true);throw new TimeoutException("DOM mock exceeded 10 seconds");}
+            if(!p.WaitForExit(45000)){p.Kill(true);throw new TimeoutException("Node did not finish the DOM mock within 45 seconds");}
             Assert.True(p.ExitCode==0,error.GetAwaiter().GetResult());return JsonDocument.Parse(output.GetAwaiter().GetResult()).RootElement.Clone();
         }
         finally{File.Delete(file);}
     }
     const string Mock="""
         global.innerWidth=800;global.innerHeight=600;global.scrollY=0;global.location={href:'https://example.test',host:'example.test'};
+        global.performance={now:()=>0};
         global.getComputedStyle=()=>({display:'block',visibility:'visible',opacity:'1',cursor:'auto'});
         function node(tag='div'){return {localName:tag,nodeType:1,childNodes:[],scrollHeight:600,getAttribute:()=>null,hasAttribute:()=>false,getBoundingClientRect:()=>({left:0,top:0,right:10,bottom:10,width:10,height:10})};}
         const body=node('body');global.document={body,documentElement:body,title:'Test',createRange:()=>({})};

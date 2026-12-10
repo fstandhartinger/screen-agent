@@ -52,6 +52,7 @@ internal sealed class ScreenTextSource
         // 20 Nov 2026 (Florian): an agent id or card number in the clipboard also counts. Read only, never written;
         // only a short text is looked at and only the reference leaves this method.
         var clip = await ReadClipboardText(ct);
+        if (!privacy.Allowed(foreground)) return Done(null, "privacy");
         if (clip.Length is > 0 and <= 400)
         {
             reference = StartupCard.FindSelected(clip, out ambiguous);
@@ -78,7 +79,7 @@ internal sealed class ScreenTextSource
         var thread = new Thread(() =>
         {
             try { tcs.TrySetResult(System.Windows.Forms.Clipboard.ContainsText() ? System.Windows.Forms.Clipboard.GetText() ?? "" : ""); }
-            catch { tcs.TrySetResult(""); }
+            catch { /* The clipboard is optional and may be locked by another app. Use the window sources instead. */ tcs.TrySetResult(""); }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();

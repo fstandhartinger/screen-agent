@@ -76,6 +76,7 @@ internal static class DesktopSelftest
         root=Path.GetFullPath("artifacts/desktop");Directory.CreateDirectory(root);using var s=new DesktopSession(app,Path.Combine(root,"computer.log"));session=s;
         fixture=Ui(()=>{var form=new TestWindow();form.Show();return form;});string fw=DesktopWindows.Ref(Ui(()=>fixture.Handle));
         Process? browser=null;IntPtr notepad=IntPtr.Zero;string temp=Path.Combine(root,"roundtrip.txt");
+        string browserProfile=Path.Combine(root,"browser-profile-"+Guid.NewGuid().ToString("N"));
         try
         {
             Require(Good(await session.Start("Teste den Desktop")),"Start fehlgeschlagen");
@@ -165,8 +166,20 @@ internal static class DesktopSelftest
             await CheckIt("l-browser-no-cdp",async()=>
             {
                 using var pages=new Fixtures();string? exe=new[]{Environment.GetEnvironmentVariable("ProgramFiles")+@"\Google\Chrome\Application\chrome.exe",Environment.GetEnvironmentVariable("ProgramFiles(x86)")+@"\Microsoft\Edge\Application\msedge.exe"}.FirstOrDefault(File.Exists);Require(exe is not null,"Kein Browser");
-                var start=new ProcessStartInfo(exe!){UseShellExecute=false};foreach(var arg in new[]{"--user-data-dir="+Path.Combine(root,"browser-profile"),"--no-first-run","--no-default-browser-check","--force-renderer-accessibility","--window-size=1000,700","http://site.localhost:"+pages.Port+"/inject"})start.ArgumentList.Add(arg);browser=Process.Start(start);IntPtr h=IntPtr.Zero;
-                for(int i=0;i<150;i++){h=DesktopWindows.List().FirstOrDefault(h=>UiaDriver.TitleOf(h).Contains("Inject"));if(h!=IntPtr.Zero)break;await Task.Delay(100);}
+                var start=new ProcessStartInfo(exe!){UseShellExecute=false};
+                foreach(var arg in new[]{"--user-data-dir="+browserProfile,"--no-first-run","--no-default-browser-check","--disable-extensions","--disable-sync","--force-renderer-accessibility","--window-size=1000,700","http://site.localhost:"+pages.Port+"/inject"})start.ArgumentList.Add(arg);
+                browser=Process.Start(start);IntPtr h=IntPtr.Zero;
+                var launched=Stopwatch.StartNew();
+                while(launched.Elapsed<TimeSpan.FromSeconds(30)&&browser is {HasExited:false})
+                {
+                    h=DesktopWindows.List().FirstOrDefault(w=>
+                    {
+                        Native.GetWindowThreadProcessId(w,out uint pid);
+                        return pid==(uint)browser.Id&&UiaDriver.TitleOf(w).Contains("Inject");
+                    });
+                    if(h!=IntPtr.Zero)break;
+                    await Task.Delay(200);
+                }
                 Require(h!=IntPtr.Zero,"Browserfenster fehlt; "+(browser is {HasExited:true}?"exit="+browser.ExitCode:"noch gestartet")+"; "+DesktopWindows.Listing());await Act("window_focus",new{window=DesktopWindows.Ref(h),observe=false});var shot=await Act("screenshot",new{monitor=0});Require(shot.GetProperty("result").TryGetProperty("jpeg",out _),"Browserbild ausgeblendet");
                 JsonElement found=default;var ready=Stopwatch.StartNew();
                 do{found=await Act("ui_find",new{name="Senden",window=DesktopWindows.Ref(h)});if(Regex.IsMatch(Text(found),@"^r\d+ Button ",RegexOptions.Multiline))break;await Task.Delay(150);}while(ready.ElapsedMilliseconds<10000);
@@ -184,7 +197,7 @@ internal static class DesktopSelftest
             try{if(browser is {HasExited:false})browser.Kill(true);browser?.Dispose();}catch{ }
             if(notepad!=IntPtr.Zero)try{Native.GetWindowThreadProcessId(notepad,out uint pid);using var p=Process.GetProcessById((int)pid);p.Kill(true);}catch{ }
             Ui(()=>{if(!fixture.IsDisposed)fixture.Close();});
-            try{Directory.Delete(Path.Combine(root,"browser-profile"),true);}catch{ /* Owned browser profile may still be closing; it is runner-local. */ }
+            try{Directory.Delete(browserProfile,true);}catch{ /* Owned browser profile may still be closing; it is runner-local. */ }
         }
         var output=new{test="desktop",ok=checks.All(c=>c.ok),scenarios=checks,unproven=new[]{"physical kill hook (run.Kill used)","multi-monitor laptop at 125–150%", "real Chrome profile"}};string json=JsonSerializer.Serialize(output,new JsonSerializerOptions{WriteIndented=true});File.WriteAllText(Path.Combine(root,"results.json"),json);Console.WriteLine(json);return checks.All(c=>c.ok)?0:1;
     }
