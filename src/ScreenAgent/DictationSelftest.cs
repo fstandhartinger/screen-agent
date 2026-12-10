@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using ScreenAgent.Core;
 namespace ScreenAgent;
 // --selftest-dictation <speech.wav>: the real recorder (disk writer, chunker, roll-over), the real chunk job and the real DeviceClient against an in-process Desk
@@ -238,10 +240,16 @@ internal static class DictationSelftest
             var data=new DataObject();
             data.SetData(DataFormats.UnicodeText,original);
             data.SetData(DataFormats.FileDrop,new[]{fixtureFile});
+            byte[] pixel=[30,85,175,255];
+            data.SetData(DataFormats.Bitmap,BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,pixel,4));
             Clipboard.SetDataObject(data,true);
             var inserted=Focused()&&await TextInjector.Paste(dictated);
-            Check("dictation restores the previous text and file list",
-                inserted&&editor.Text==dictated&&Clipboard.GetText()==original&&Clipboard.GetFileDropList().Contains(fixtureFile));
+            var restored=Clipboard.GetImage();
+            var restoredPixel=new byte[4];
+            if(restored is {PixelWidth:1,PixelHeight:1})
+                new FormatConvertedBitmap(restored,PixelFormats.Bgra32,null,0).CopyPixels(restoredPixel,4,0);
+            Check("dictation restores the previous text, file list and image",
+                inserted&&editor.Text==dictated&&Clipboard.GetText()==original&&Clipboard.GetFileDropList().Contains(fixtureFile)&&restoredPixel.SequenceEqual(pixel));
 
             editor.Clear();
             Task<bool>? paste=null;
