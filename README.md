@@ -1,4 +1,12 @@
-# Screen Agent v0.1.17 preview
+# Screen Agent v0.1.25
+
+## v0.1.25
+
+- Start a card session with a selected card number or short ID, including IDs made entirely of digits.
+- Start the matching session from a card number or ID on the clipboard.
+- Dictation restores the previous clipboard contents after inserting text. A newer copy stays in place.
+- Retrying a long dictation sends only the sections that still need to be transcribed.
+- Temporary server errors get an extra retry. A missing passage without live captions is marked with `[…]`.
 
 ## v0.1.17
 

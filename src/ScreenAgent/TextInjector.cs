@@ -99,16 +99,23 @@ internal static class TextInjector
         return true;
     }
     // Ctrl+V with the user's clipboard put back afterwards. false: the clipboard could not be used (another process holds it), nothing was pasted.
-    static async Task<bool> Paste(string text)
+    internal static async Task<bool> Paste(string text)
     {
         IDataObject? saved;
+        uint? ours;
         try
         {
-            saved=await WithClipboard(()=>Clipboard.GetDataObject());
-            await WithClipboard(()=>{SetTemporary(text);return 0;});
+            uint before=Native.GetClipboardSequenceNumber();
+            saved=await WithClipboard(SnapshotClipboard);
+            ours=await WithClipboard<uint?>(()=>
+            {
+                if(Native.GetClipboardSequenceNumber()!=before)return null;
+                SetTemporary(text);
+                return Native.GetClipboardSequenceNumber();
+            });
         }
         catch(System.Runtime.InteropServices.COMException ex){Diag.Fail("inject-clipboard",ex);return false;}   // the caller types the text instead
-        uint ours=Native.GetClipboardSequenceNumber();
+        if(ours is null)return false;
         try{Native.Send(Native.Key(0x11),Native.Key(0x56),Native.Key(0x56,true),Native.Key(0x11,true));await Task.Delay(400);}
         finally
         {
@@ -120,6 +127,28 @@ internal static class TextInjector
             catch(System.Runtime.InteropServices.COMException ex){Diag.Fail("inject-clipboard-restore",ex);}   // the text is in; his old clipboard could not be put back
         }
         return true;
+    }
+    // The clipboard's data object is a live view. Materialize its formats before replacing its contents.
+    static IDataObject? SnapshotClipboard()
+    {
+        var current=Clipboard.GetDataObject();
+        if(current is null)return null;
+
+        var saved=new DataObject();
+        foreach(string format in current.GetFormats(autoConvert:false))
+        {
+            object value=current.GetData(format,autoConvert:false)
+                ?? throw new System.Runtime.InteropServices.COMException("A clipboard format could not be copied.");
+            object copy=value switch
+            {
+                MemoryStream stream=>new MemoryStream(stream.ToArray()),
+                System.Windows.Media.Imaging.BitmapSource image=>image.CloneCurrentValue(),
+                Array items=>items.Clone(),
+                _=>value
+            };
+            saved.SetData(format,copy,autoConvert:false);
+        }
+        return saved;
     }
     // CLIPBRD_E_CANT_OPEN while a clipboard manager or an RDP session holds it: a few tries, 50 ms apart.
     static async Task<T> WithClipboard<T>(Func<T> action)

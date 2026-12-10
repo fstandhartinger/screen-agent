@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using ScreenAgent.Core;
 namespace ScreenAgent;
 // --selftest-dictation <speech.wav>: the real recorder (disk writer, chunker, roll-over), the real chunk job and the real DeviceClient against an in-process Desk
@@ -210,11 +212,68 @@ internal static class DictationSelftest
                 var hist=new DictationHistoryWindow(()=>DictationHistory.Recent(store.All()),_=>Task.CompletedTask){ShowActivated=false};hist.Show();await Task.Delay(300);
                 Check("history lists the dictation with its text",hist.Count>=1&&hist.AffinityOk,$"{hist.Count} affinity={hist.AffinityOk}");Picture((FrameworkElement)hist.Content,"history");hist.Close();
                 BusyCursor.Set(true);Check("busy pointer on",BusyCursor.On);await Task.Delay(150);BusyCursor.Set(false);Check("busy pointer back",!BusyCursor.On);
+                // This case owns the clipboard of the disposable Windows runner.
+                if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")await ClipboardChecks(meta.Paths.First());
             }
             catch(Exception ex){Check("window checks ran",false,ex.GetType().Name+": "+ex.Message);}
             finally{DictationWindow.CloseCurrent();app.Shutdown();}
         };
         app.Run();
+    }
+    static async Task ClipboardChecks(string fixtureFile)
+    {
+        const string original="Vorher kopierter Text";
+        const string dictated="Der diktierte Text";
+        const string newer="Während des Einfügens kopiert";
+        var editor=new System.Windows.Controls.TextBox();
+        var window=new Window{Title="Dictation clipboard fixture",Content=editor,Width=360,Height=120,Topmost=true};
+        try
+        {
+            window.Show();window.Activate();editor.Focus();await Task.Delay(200);
+            var hwnd=new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            bool Focused()=>Native.GetForegroundWindow()==hwnd&&editor.IsKeyboardFocused;
+            if(!Focused())
+            {
+                Check("clipboard test owns the foreground editor",false);
+                return;
+            }
+            var data=new DataObject();
+            data.SetData(DataFormats.UnicodeText,original);
+            data.SetData(DataFormats.FileDrop,new[]{fixtureFile});
+            byte[] pixel=[30,85,175,255];
+            data.SetData(DataFormats.Bitmap,BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,pixel,4));
+            Clipboard.SetDataObject(data,true);
+            var inserted=Focused()&&await TextInjector.Paste(dictated);
+            var restored=Clipboard.GetImage();
+            var restoredPixel=new byte[4];
+            if(restored is {PixelWidth:1,PixelHeight:1})
+                new FormatConvertedBitmap(restored,PixelFormats.Bgra32,null,0).CopyPixels(restoredPixel,4,0);
+            Check("dictation restores the previous text, file list and image",
+                inserted&&editor.Text==dictated&&Clipboard.GetText()==original&&Clipboard.GetFileDropList().Contains(fixtureFile)&&restoredPixel.SequenceEqual(pixel));
+
+            editor.Clear();
+            Task<bool>? paste=null;
+            System.Windows.Threading.DispatcherOperation? copy=null;
+            bool copiedDuringPaste=false;
+            editor.TextChanged+=(_,_)=>
+            {
+                if(editor.Text==dictated&&copy is null)copy=window.Dispatcher.InvokeAsync(()=>
+                {
+                    copiedDuringPaste=paste is {IsCompleted:false};
+                    Clipboard.SetText(newer);
+                });
+            };
+            paste=Focused()?TextInjector.Paste(dictated):Task.FromResult(false);
+            inserted=await paste;
+            if(copy is not null)await copy.Task;
+            Check("dictation leaves a newer clipboard copy in place",
+                inserted&&editor.Text==dictated&&copiedDuringPaste&&Clipboard.GetText()==newer);
+        }
+        finally
+        {
+            window.Close();
+            Clipboard.Clear();
+        }
     }
     // --selftest-dictionary-live: save, read back, rename and delete one throwaway word against the real Desk with this device's pairing. Prints statuses only.
     internal static int DictionaryLive()
