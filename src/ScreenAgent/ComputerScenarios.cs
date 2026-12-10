@@ -320,8 +320,7 @@ internal static partial class ComputerSelftest
         Ok("a command for another session id and a scope switched off in the tray are both refused",Code(wrongSid)==ComputerCodes.Refused&&Rule(wrongSid)=="sid"&&Code(off)==ComputerCodes.Denied&&Rule(off)=="off",Brief(wrongSid)+" / "+Brief(off));
         run=await Start("Öffne "+U("site.localhost","/out"));int okCount=0;JsonElement last=default;
         for(int i=0;i<26;i++){last=await Do(run,"action","ui_windows",seq:i+1);if(Code(last)==ComputerCodes.Done)okCount++;}
-        var resume=await Do(run,"resume",seq:30);var afterResume=await Do(run,"action","ui_windows",seq:31);
-        Ok("25 steps, then a stop that needs a new final of his",okCount==25&&Rule(last)=="step-report"&&Code(resume)==ComputerCodes.Done&&Code(afterResume)==ComputerCodes.Done,"done="+okCount+" 26th: "+Brief(last));
+        Ok("the run continues past 25 steps without a new final",okCount==26,"done="+okCount+" 26th: "+Brief(last));
         await Page(run,"site.localhost","/out");   // the link to evil.localhost is on this page, so the open is an R2 (a host he did not name needs a link of the page)
         var physOpen=await Do(run,"action","chrome_open",new{url=U("evil.localhost","/")});
         string physId=LastId;

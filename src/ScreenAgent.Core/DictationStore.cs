@@ -22,6 +22,9 @@ public sealed class DictationMeta
     // The final text (0.1.9), for the tray's copy and the history window. Local only, gone with the recording (DictationKeepHours); it never leaves the machine.
     public string? Text {get;set;}
     public int Attempts {get;set;}
+    // The attempt that started the current transcription. Regular retries keep its request ID and answers.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public int TranscriptionAttempt {get;set;}
     // v0.1.20: the answer of every chunk the Desk transcribed (local only, like Text): a retry sends only the chunks without an answer.
     public List<DictationChunkMemo> Chunks {get;set;}=[];
     [JsonIgnore] public string Folder {get;set;}="";
@@ -29,6 +32,17 @@ public sealed class DictationMeta
     [JsonIgnore] public IEnumerable<string> Paths=>Files.Select(f=>Path.Combine(Folder,f));
     [JsonIgnore] public bool Pending=>State=="failed";
     public string Label=>$"Diktat vom {Started.ToLocalTime():HH:mm} ({(int)(Seconds/60)}:{(int)Seconds%60:00})";
+
+    public string BeginRetry(bool fresh)
+    {
+        Attempts++;
+        if(fresh)
+        {
+            TranscriptionAttempt=Attempts;
+            Chunks=[];
+        }
+        return TranscriptionAttempt==0?Id:$"{Id}-n{TranscriptionAttempt}";
+    }
 }
 // One answered chunk: index, length and a hash of its audio, so a retry that cuts the recording elsewhere does not reuse a text for other audio.
 public sealed record DictationChunkMemo(int Index,int Samples,string Hash,string Text)

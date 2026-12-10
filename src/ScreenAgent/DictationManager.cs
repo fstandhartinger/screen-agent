@@ -389,17 +389,16 @@ internal sealed class DictationManager : IDisposable
             m=Store.Load(m.MetaPath)??m;
             // The text is already there, only not in a field: show it again, no new transcription.
             if(!fresh&&DictationDelivery.ShowStoredText(m)){ShowText(m,m.PartialText!,"Diktat fertig · Text zum Einfügen");return;}
-            m.Attempts++;m.State="processing";Save(m);
+            string transcriptionId=m.BeginRetry(fresh);
+            m.State="processing";Save(m);
             Log("dictation.retry",new(){["id"]=m.Id,["attempt"]=m.Attempts,["seconds"]=Math.Round(m.Seconds,1),["path"]=m.Paths.FirstOrDefault()??Store.Folder,["bytes"]=m.Bytes});
             notice("Diktat · neuer Versuch",Level.Active);
             var ctx=context(m.Process,"");
             using var cts=CancellationTokenSource.CreateLinkedTokenSource(life.Token);
             // A retry sends only the chunks without an answer (same index and audio as before), under the same id: the Desk answers a chunk it already has
             // from memory too. "Again" (fresh) wants a new transcription: a new id on the wire and no reuse.
-            var meta=m;
-            var job=new DictationJob(fresh?$"{m.Id}-n{m.Attempts}":m.Id,"",(r,ct)=>client.DictateChunk(r,ctx,ct),Log,cts.Token){Known=fresh?null:new Func<Chunk,string?>(c=>DictationChunkMemo.Find(meta,c))};
-            if(fresh)m.Chunks=[];
-            job.Answered+=(c,text)=>DictationChunkMemo.Remember(meta,c,text);
+            var job=new DictationJob(transcriptionId,"",(r,ct)=>client.DictateChunk(r,ctx,ct),Log,cts.Token){Known=c=>DictationChunkMemo.Find(m,c)};
+            job.Answered+=(c,text)=>DictationChunkMemo.Remember(m,c,text);
             var state=new RetryState();
             var last=await Task.Run(()=>Feed(m,job,state));
             if(state.Missing||state.Samples==0){Fail(m,state.Missing?"Die Aufnahmedatei fehlt":"Die Aufnahmedatei ist leer","retry",0,"",m.PartialText,true);return;}

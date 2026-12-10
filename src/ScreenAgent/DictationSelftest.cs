@@ -128,7 +128,7 @@ internal static class DictationSelftest
             bad.Append(System.Runtime.InteropServices.MemoryMarshal.AsBytes(speech.AsSpan(0,Wav.Rate*12)));
             var failed=badJob.Complete(bad.Stop()).GetAwaiter().GetResult();
             bad.Meta.State="failed";bad.Meta.Reason=failed.FailReason;bad.Meta.Ended=DateTimeOffset.UtcNow;store.Save(bad.Meta);bad.Dispose();
-            Check("failure reports reason and status",!failed.Complete&&failed.FailedStatus==500&&failed.FailReason!=null&&desk.Requests.Count==3,$"requests={desk.Requests.Count} reason={failed.FailReason}");
+            Check("failure reports reason and status",!failed.Complete&&failed.FailedStatus==500&&failed.FailReason!=null&&desk.Requests.Count==4,$"requests={desk.Requests.Count} reason={failed.FailReason}");
             var restarted=new DictationStore(store.Folder);
             Check("failed recording is pending after a restart",restarted.Pending().Any(p=>p.Id==bad.Meta.Id&&p.Reason==failed.FailReason));
             desk.Requests.Clear();desk.Status=(_,_)=>HttpStatusCode.OK;

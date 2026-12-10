@@ -90,6 +90,27 @@ public class DictationFlowTests
         Assert.Null(DictationChunkMemo.Find(back,new Chunk(1,other,false,0)));      // other audio under the same index (the retry cut elsewhere)
         Assert.Null(DictationChunkMemo.Find(back,new Chunk(2,c.Samples,false,0)));   // same audio, other index
     }
+    [Fact] public void RetryingAfterAFreshTranscriptionKeepsItsIdAndAnswersAcrossRestart()
+    {
+        var (store,_,_)=Env();
+        var meta=store.Begin("code");
+        var chunk=Loud(0);
+        DictationChunkMemo.Remember(meta,chunk,"Original");
+        Assert.Equal(meta.Id,meta.BeginRetry(fresh:false));
+        Assert.Equal("Original",DictationChunkMemo.Find(meta,chunk));
+
+        string freshId=meta.BeginRetry(fresh:true);
+        Assert.Equal($"{meta.Id}-n2",freshId);
+        Assert.Empty(meta.Chunks);
+        DictationChunkMemo.Remember(meta,chunk,"Neu");
+        store.Save(meta);
+
+        var reopened=store.Load(meta.MetaPath)!;
+        Assert.Equal(freshId,reopened.BeginRetry(fresh:false));
+        Assert.Equal("Neu",DictationChunkMemo.Find(reopened,chunk));
+        Assert.Equal($"{meta.Id}-n4",reopened.BeginRetry(fresh:true));
+        Assert.Empty(reopened.Chunks);
+    }
     [Fact] public async Task ClientErrorsAreNotRetried()
     {
         var s=new Script((_,_)=>new ChunkReply(413,Code:"too-long"));
