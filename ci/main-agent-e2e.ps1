@@ -49,11 +49,14 @@ New-Item -ItemType Directory -Force $user, (Join-Path $code 'data/extensions'), 
 ]
 '@ | Set-Content (Join-Path $user 'keybindings.json') -Encoding UTF8
 $cli = Join-Path $code 'bin/code-insiders.cmd'
-Write-Host 'Installing anthropic.claude-code from the marketplace'
-& $cli --install-extension anthropic.claude-code --force 2>&1 | Tee-Object (Join-Path $Out 'install-extension.txt')
+$extension = 'anthropic.claude-code@2.1.321'
+# Match the extension used by the passing scenarios on the pinned VS Code Insiders revision.
+Write-Host "Installing $extension from the marketplace"
+& $cli --install-extension $extension --force 2>&1 | Tee-Object (Join-Path $Out 'install-extension.txt')
+if ($LASTEXITCODE -ne 0) { throw "Could not install $extension" }
 & $cli --version 2>&1 | Tee-Object (Join-Path $Out 'vscode-version.txt')
 & $cli --list-extensions --show-versions 2>&1 | Tee-Object (Join-Path $Out 'extensions.txt')
-if (-not (Select-String -Quiet -Path (Join-Path $Out 'extensions.txt') -Pattern 'anthropic.claude-code@')) { throw 'Claude Code extension is not installed' }
+if ((Get-Content (Join-Path $Out 'extensions.txt')) -notcontains $extension) { throw "Expected $extension" }
 if ($env:SA_E2E_PREPARE_ONLY) { exit 0 }
 $env:ANTHROPIC_API_KEY = 'not-a-real-key'
 if ($Only) { $env:SA_E2E_ONLY = $Only }
